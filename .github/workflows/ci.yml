@@ -37,9 +37,9 @@ jobs:
     needs: lint-test
     env:
       DB_USER: ${{ secrets.DB_USER }}
-      DB_PASSWORD: ${{ secrets.DB_PASSWORD_TYPO }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       DB_NAME: ${{ vars.DB_NAME }}
-      API_PORT: ${{ vars.API_PORT }}
+      API_PORT: "abc"
     steps:
       - uses: actions/checkout@v4
 
