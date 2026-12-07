@@ -1,3 +1,9 @@
+## Team
+- HILMI HAIKAL BIN HASAN
+- NOOR FATIN AQILAH BINTI AMAT ROSLAN
+- WAN ALIEF AIMAN BIN WAN AZLAN
+- SHAH MUHAMMAD AIZAT BIN SHAH NUZI
+
 # Kopitiam & Warung Quick-Order
 
 Mobile ordering for a small F&B stall: customers browse the daily menu, order with a pickup time and track status; staff mark items sold out and move orders through PENDING > PREPARING > READY > COLLECTED.
