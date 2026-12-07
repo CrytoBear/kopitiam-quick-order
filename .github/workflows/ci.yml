@@ -1,0 +1,142 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Least privilege: read-only by default. Only the publish job gets more.
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    name: "Stage 1 - Lint & Unit Tests"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies (exact versions from lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Unit tests (order total, sold-out, invalid qty/pickup)
+        run: npm test
+
+  integration:
+    name: "Stage 2 - Container Build & Integration Check"
+    runs-on: ubuntu-latest
+    needs: lint-test
+    env:
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_NAME: ${{ vars.DB_NAME }}
+      API_PORT: ${{ vars.API_PORT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate configuration (fail fast)
+        run: |
+          missing=""
+          for name in DB_USER DB_PASSWORD DB_NAME API_PORT; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing configuration::Required config not set:$missing. Add secrets/variables under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if ! [[ "$API_PORT" =~ ^[0-9]+$ ]] || [ "$API_PORT" -lt 1 ] || [ "$API_PORT" -gt 65535 ]; then
+            echo "::error title=Malformed configuration::API_PORT must be a number from 1 to 65535, got '$API_PORT'."
+            exit 1
+          fi
+          echo "Configuration OK (values hidden)."
+
+      - name: Build backend image
+        run: docker compose build api
+
+      - name: Start stack and wait until healthy
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Show container status
+        run: docker compose ps
+
+      - name: Check /health endpoint
+        run: curl --fail --silent --show-error "http://localhost:${API_PORT}/health"
+
+      - name: End-to-end order flow + sold-out race test
+        run: docker compose exec -T api node scripts/e2e.js
+
+      - name: Show logs if anything failed
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  mobile-build-check:
+    name: "Stage 3a - Mobile Build Artifact"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify App Inventor project file (.aia)
+        run: |
+          shopt -s nullglob
+          files=(mobile/*.aia)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No .aia file found in mobile/. Export it from App Inventor (Projects > Export selected project)."
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            echo "Checking $f"
+            unzip -l "$f"
+            unzip -l "$f" | grep -q "youngandroidproject/project.properties" || { echo "::error::$f is missing project.properties"; exit 1; }
+            unzip -l "$f" | grep -q "Screen1.scm" || { echo "::error::$f is missing Screen1.scm (designer)"; exit 1; }
+            unzip -l "$f" | grep -q "Screen1.bky" || { echo "::error::$f is missing Screen1.bky (blocks)"; exit 1; }
+          done
+          echo "Mobile project structure OK"
+      - name: Upload mobile build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-app-${{ github.sha }}
+          path: mobile/*.aia
+          retention-days: 30
+
+  publish:
+    name: "Stage 3b - Publish Image to GHCR"
+    runs-on: ubuntu-latest
+    needs: [integration, mobile-build-check]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write   # only this job may push images
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out image name (must be lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/api" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (tagged with commit SHA)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Print published tags
+        run: |
+          echo "Published ${IMAGE}:sha-${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published ${IMAGE}:latest" >> "$GITHUB_STEP_SUMMARY"
