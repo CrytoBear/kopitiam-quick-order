@@ -37,7 +37,7 @@ jobs:
     needs: lint-test
     env:
       DB_USER: ${{ secrets.DB_USER }}
-      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD_TYPO }}
       DB_NAME: ${{ vars.DB_NAME }}
       API_PORT: ${{ vars.API_PORT }}
     steps:
