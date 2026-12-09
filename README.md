@@ -96,3 +96,10 @@ cd backend && npm ci && npm run lint && npm test
 - Plain HTTP on the local network; production would need HTTPS.
 - The phone must be on the same Wi-Fi as the laptop running Docker, using the laptop's IP address.
 - The APK is built manually in App Inventor (no command-line build), so CI checks and stores the `.aia` source.
+
+## Troubleshooting (tested on Windows 11)
+
+- **Use Git Bash on Windows:** commands such as `cp .env.example .env` work as written in Git Bash. Docker Desktop must be open and show "Engine running" before running `docker compose`.
+- **Phone cannot reach the API on Wi-Fi (page keeps loading or times out):** some Wi-Fi networks block device-to-device traffic (client isolation). Connecting the laptop and phone to a phone hotspot fixed it. Test first with `http://<laptop-IP>:3000/health` in the phone browser.
+- **Server address changes:** the laptop IP changes whenever the network changes. Run `ipconfig` again and update the server address in the app.
+- **`git push` returns 403:** the GitHub account used by Git must be the one that accepted the collaborator invitation. Remove old GitHub credentials in Windows Credential Manager and sign in again with the correct account.
